@@ -1,0 +1,20 @@
+[project]
+name = "smi-nat"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "dion",
+    "einops>=0.8.1",
+    "numpy>=2.3.2",
+    "pandas>=2.3.1",
+    "rdkit>=2025.3.5",
+    "tensorboard>=2.20.0",
+    "torch>=2.8.0",
+    "torchvision>=0.23.0",
+    "transformers>=4.55.2",
+]
+
+[tool.uv.sources]
+dion = { git = "https://github.com/microsoft/dion.git" }
