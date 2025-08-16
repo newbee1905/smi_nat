@@ -1,3 +1,4 @@
+import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -19,7 +20,7 @@ class RoPE(nn.Module):
 		self.register_buffer("sin_cached", None, persistent=False)
 
 		if max_seq_len > 0:
-			self._update_cache(min(max_seq_len, 16), self.inv_freq.device)
+			self._update_cache(max(max_seq_len, 16), self.inv_freq.device)
 
 	@torch.compiler.disable
 	def _update_cache(self, seq_len: int, device: torch.device):
@@ -92,7 +93,7 @@ class FoPE(RoPE):
 		self.register_buffer("harmonic_inv_freq", harmonic_inv_freq, persistent=False)
 
 		if max_seq_len > 0:
-			self._update_cache(min(max_seq_len, 16), self.inv_freq.device)
+			self._update_cache(max(max_seq_len, 16), self.inv_freq.device)
 
 	@torch.compiler.disable
 	def _update_cache(self, seq_len: int, device: torch.device):
@@ -160,7 +161,7 @@ class ComplexRoPE(nn.Module):
 		self.register_buffer("freqs_cis", None, persistent=False)
 
 		if max_seq_len > 0:
-			self._update_cache(min(max_seq_len, 16), self.inv_freq.device)
+			self._update_cache(max(max_seq_len, 16), self.inv_freq.device)
 
 	@torch.compiler.disable
 	def _update_cache(self, seq_len: int, device: torch.device):
@@ -222,7 +223,7 @@ class ComplexFoPE(ComplexRoPE):
 		self.register_buffer("harmonic_inv_freq", harmonic_inv_freq, persistent=False)
 
 		if max_seq_len > 0:
-			self._update_cache(min(max_seq_len, 16), self.inv_freq.device)
+			self._update_cache(max(max_seq_len, 16), self.inv_freq.device)
 
 	@torch.compiler.disable
 	def _update_cache(self, seq_len: int, device: torch.device):
@@ -230,6 +231,7 @@ class ComplexFoPE(ComplexRoPE):
 			return
 
 		new_seq_len = int(max(seq_len, math.ceil(seq_len * 1.25), max(1, self._cached_seq_len * 2)))
+		t = torch.arange(seq_len, device=device, dtype=torch.float32)
 		
 		base_inv_freq = self.inv_freq.to(torch.float32)
 		fourier_coef = self.fourier_coef.to(torch.float32)
@@ -237,15 +239,13 @@ class ComplexFoPE(ComplexRoPE):
 
 		# Calculate floor frequency: components below this are undertrained
 		floor_freq = (2 * math.pi) / seq_len
-		base_freqs_val = 1.0 / self.inv_freq
+		base_freqs_val = 1.0 / base_inv_freq
 
 		# Clip undertrained frequencies to zero
 		self.inv_freq[base_freqs_val < floor_freq] = 0
 
-		t = torch.arange(seq_len, device=device, dtype=torch.float32)
-
 		# Base rotational components (from clipped frequencies)
-		base_freqs = torch.outer(t, self.inv_freq)
+		base_freqs = torch.outer(t, base_inv_freq)
 		base_cos = base_freqs.cos().to(device)
 		base_sin = base_freqs.sin().to(device)
 
