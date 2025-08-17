@@ -43,18 +43,15 @@ class SMI_NAT(nn.Module):
 		config.rope_obj = config.rope(self.d_head, config.max_seq_len)
 		self.config = config
 
-		self.token_embedding = nn.Embedding(config.vocab_size, config.d_model)
+		self.emb = nn.Embedding(config.vocab_size, config.d_model)
 		self.dropout = nn.Dropout(config.dropout)
 		self.blocks = nn.ModuleList([Block(config) for _ in range(config.depth)])
 		self.ln_final = nn.LayerNorm(config.d_model)
 		self.lm_head = nn.Linear(config.d_model, config.vocab_size, bias=False)
 
-		# Weight tying
-		self.token_embedding.weight = self.lm_head.weight
-
 	def forward(self, idx):
 		bsz, seq_len = idx.size()
-		emb = self.token_embedding(idx)
+		emb = self.emb(idx)
 		x = self.dropout(emb)
 
 		for block in self.blocks:

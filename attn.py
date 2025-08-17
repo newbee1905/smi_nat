@@ -30,7 +30,6 @@ class Attention(nn.Module):
 		self.qk_norm = QKNorm(self.d_head, config.max_seq_len) if getattr(config, "use_qk_norm", False) else None
 		self.is_causal = config.is_causal
 
-		# self.rope = config.rope(self.d_head, config.max_seq_len)
 		self.rope = config.rope_obj
 
 	def forward(self, query: torch.Tensor, mask: torch.Tensor = None, rope = True) -> torch.Tensor:

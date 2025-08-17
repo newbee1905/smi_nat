@@ -7,10 +7,13 @@ requires-python = ">=3.11"
 dependencies = [
     "dion",
     "einops>=0.8.1",
+    "lion-pytorch>=0.2.3",
+    "muon-optimizer",
     "numpy>=2.3.2",
     "pandas>=2.3.1",
     "rdkit>=2025.3.5",
     "tensorboard>=2.20.0",
+    "tensorboardx>=2.6.4",
     "torch>=2.8.0",
     "torchvision>=0.23.0",
     "transformers>=4.55.2",
@@ -18,3 +21,4 @@ dependencies = [
 
 [tool.uv.sources]
 dion = { git = "https://github.com/microsoft/dion.git" }
+muon-optimizer = { git = "https://github.com/KellerJordan/Muon" }
