@@ -504,6 +504,8 @@ class PubChemDataset(Dataset):
 		final_labels = [-100] + labels + [-100]
 
 		adjusted_span_boundaries = []
+		sbo_labels = []
+
 		for start, end, length in span_boundaries:
 			# Adjust for BOS token and validate bounds
 			adj_start = start + 1
@@ -512,6 +514,9 @@ class PubChemDataset(Dataset):
 			# Ensure adjusted indices are within the padded sequence bounds
 			if adj_end < self.max_length:
 				adjusted_span_boundaries.append((adj_start, adj_end, length))
+
+				span_true_tokens = original_input_ids[start : start + length]
+				sbo_labels.extend(span_true_tokens)
 
 		padding_length = self.max_length - len(final_input_ids)
 		if padding_length > 0:
@@ -530,11 +535,10 @@ class PubChemDataset(Dataset):
 
 	def _create_masked_lm_predictions(self, tokens):
 		n_tokens = len(tokens)
-		if n_tokens < 3: # Not enough tokens to create a valid SBO span
+		if n_tokens < 3:
 			 return tokens, [-100] * n_tokens, [], []
 
 		masked_lm_labels = [-100] * n_tokens
-		sbo_labels = []
 		span_boundaries_for_sbo = []
 
 		n_to_mask = int(math.ceil(n_tokens * self.mask_prob))
@@ -562,12 +566,10 @@ class PubChemDataset(Dataset):
 			if num_masked + span_len > n_to_mask or np.any(masked_indices[start_index : start_index + span_len]):
 				continue
 
-			# Mark the entire valid span for masking
 			for i in range(span_len):
 				idx = start_index + i
 				masked_indices[idx] = True
 				masked_lm_labels[idx] = tokens[idx]
-				sbo_labels.append(tokens[idx])
 
 			num_masked += span_len
 
@@ -584,7 +586,7 @@ class PubChemDataset(Dataset):
 				elif np.random.rand() < 0.5:
 					masked_tokens[i] = np.random.randint(0, self.tokenizer.vocab_size)
 
-		return masked_tokens, masked_lm_labels, sbo_labels, span_boundaries_for_sbo
+		return masked_tokens, masked_lm_labels, span_boundaries_for_sbo
 
 def collate_fn(batch):
 	input_ids = torch.stack([item['input_ids'] for item in batch])
