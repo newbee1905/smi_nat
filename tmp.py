@@ -324,8 +324,8 @@ class Block(nn.Module):
 		self.ff_dropout = nn.Dropout(config.dropout)
 
 	def forward(self, x):
-		x = x + self.attn_dropout(self.attn(self.attn_norm(x))) * self.atnn_layer_scale
-		x = x + self.ff_dropout(self.ff(self.ff_norm(x))) * self.atnn_layer_scale
+		x = x + self.attn_dropout(self.attn(self.attn_norm(x))) * self.attn_layer_scale
+		x = x + self.ff_dropout(self.ff(self.ff_norm(x))) * self.attn_layer_scale
 
 		return x
 
