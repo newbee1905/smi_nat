@@ -474,13 +474,14 @@ class PubChemDataset(Dataset):
 				self.smiles_list = [line.strip() for line in f if line.strip()]
 		except FileNotFoundError:
 			print(f"Warning: Dataset file not found. Using dummy data.")
+			# Create some dummy SMILES data for testing
 			self.smiles_list = [
 				"CCO",
-				"CC(=O)O", 
+				"CC(=O)O",
 				"c1ccccc1",
 				"CCN(CC)CC",
 				"CC(C)C"
-			] * 20
+			] * 20  # Repeat to have some data
 
 		if self.smiles_list:
 			print(f"Dataset loaded with {len(self.smiles_list)} samples.")
@@ -504,7 +505,13 @@ class PubChemDataset(Dataset):
 
 		adjusted_span_boundaries = []
 		for start, end, length in span_boundaries:
-			adjusted_span_boundaries.append((start + 1, end + 1, length))
+			# Adjust for BOS token and validate bounds
+			adj_start = start + 1
+			adj_end = end + 1
+
+			# Ensure adjusted indices are within the padded sequence bounds
+			if adj_start < len(final_input_ids) and adj_end < len(final_input_ids) and adj_start >= 0 and adj_end >= 0:
+				adjusted_span_boundaries.append((adj_start, adj_end, length))
 
 		padding_length = self.max_length - len(final_input_ids)
 		if padding_length > 0:
@@ -539,11 +546,19 @@ class PubChemDataset(Dataset):
 			attempts += 1
 			span_len = min(np.random.geometric(p=self.geom_p), self.max_span_len)
 
-			if n_tokens - span_len < 2:
+			# Ensure we have enough tokens for boundary indices
+			if span_len <= 0 or span_len >= n_tokens - 1:
 				continue
 
-			start_index = np.random.randint(1, n_tokens - span_len)
+			# Make sure we can fit the span with valid boundary indices
+			max_start = n_tokens - span_len - 1
+			if max_start <= 0:
+				continue
 
+			start_index = np.random.randint(0, max_start)
+			end_index = start_index + span_len - 1
+
+			# Check if we would exceed masking limit or overlap with existing masks
 			if num_masked + span_len > n_to_mask or np.any(masked_indices[start_index : start_index + span_len]):
 				continue
 
@@ -555,7 +570,11 @@ class PubChemDataset(Dataset):
 				sbo_labels.append(tokens[idx])
 
 			num_masked += span_len
-			span_boundaries_for_sbo.append((start_index - 1, start_index + span_len, span_len))
+
+			left_boundary = max(0, start_index - 1) if start_index > 0 else start_index
+			right_boundary = min(end_index + 1, n_tokens - 1) if end_index + 1 < n_tokens else end_index
+
+			span_boundaries_for_sbo.append((left_boundary, right_boundary, span_len))
 
 		masked_tokens = list(tokens)
 		for i, is_masked in enumerate(masked_indices):
@@ -570,7 +589,7 @@ class PubChemDataset(Dataset):
 def collate_fn(batch):
 	input_ids = torch.stack([item['input_ids'] for item in batch])
 	labels = torch.stack([item['labels'] for item in batch])
-	
+
 	sbo_labels_list = [item['sbo_labels'] for item in batch if item['sbo_labels'].numel() > 0]
 	if sbo_labels_list:
 		sbo_labels = torch.cat(sbo_labels_list)
