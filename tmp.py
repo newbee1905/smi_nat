@@ -498,7 +498,7 @@ class PubChemDataset(Dataset):
 		tokenized = self.tokenizer(smiles, add_special_tokens=False, padding=False, truncation=False)
 		input_ids = tokenized['input_ids']
 
-		masked_input_ids, labels, sbo_labels, span_boundaries = self._create_masked_lm_predictions(input_ids)
+		masked_input_ids, labels, span_boundaries = self._create_masked_lm_predictions(input_ids)
 
 		final_input_ids = [self.tokenizer.bos_token_id] + masked_input_ids + [self.tokenizer.eos_token_id]
 		final_labels = [-100] + labels + [-100]
