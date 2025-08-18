@@ -515,7 +515,7 @@ class PubChemDataset(Dataset):
 			if adj_end < self.max_length:
 				adjusted_span_boundaries.append((adj_start, adj_end, length))
 
-				span_true_tokens = original_input_ids[start : start + length]
+				span_true_tokens = input_ids[start : start + length]
 				sbo_labels.extend(span_true_tokens)
 
 		padding_length = self.max_length - len(final_input_ids)
