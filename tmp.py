@@ -536,7 +536,7 @@ class PubChemDataset(Dataset):
 	def _create_masked_lm_predictions(self, tokens):
 		n_tokens = len(tokens)
 		if n_tokens < 3:
-			 return tokens, [-100] * n_tokens, [], []
+			 return tokens, [-100] * n_tokens, []
 
 		masked_lm_labels = [-100] * n_tokens
 		span_boundaries_for_sbo = []
