@@ -37,6 +37,68 @@ def set_seed(seed: int):
 
 set_seed(0)
 
+# Based on https://github.com/CyndxAI/QKNorm/blob/main/QKNorm/layers.py
+class QKNorm(nn.Module):
+	def __init__(self, d_head: int, max_seq_len: int, eps: float = 1e-4):
+		super().__init__()
+		self.eps = eps
+
+		# QK Norm paper will apply the gain scale after matrix multiplication
+		# between q and k
+		# Due to the usage of optimised scaled_dot_production from torch
+		# using our gain would be not possible, by making the gain to be
+		# sqrt_q we would have new formula
+		# (sqrt_q * Q) * (sqrt_q * K)_T
+		# = (sqrt_q * Q) * (sqrt_q * K_T)
+		# = q * (Q . K_T)
+
+		# gain_ = np.log2(max_seq_len ** 2 - max_seq_len)
+		val = float(max_seq_len * max_seq_len - max_seq_len)
+
+		# in case of numerically invalid values
+		if val < 1.0:
+			val = 2.0
+
+		init_gain = math.sqrt(math.log2(val))
+		self.gain = nn.Parameter(torch.tensor(init_gain))
+
+	def forward(self, x: torch.Tensor) -> torch.Tensor:
+		l2_norm_sq = x.pow(2).sum(dim=-1, keepdim=True)
+		inv_norm = torch.rsqrt(l2_norm_sq + self.eps)
+
+		out = x * inv_norm * self.gain
+
+		return out
+
+# RMSNorm from gemma
+# https://github.com/google/gemma_pytorch/blob/main/gemma/model.py
+class RMSNorm(nn.Module):
+	def __init__(
+		self,
+		dim: int,
+		eps: float = 1e-4,
+		add_unit_offset: bool = True,
+	):
+		super().__init__()
+
+		self.register_buffer("eps", torch.tensor(float(eps)))
+		self.add_unit_offset = add_unit_offset
+		self.weight = nn.Parameter(torch.zeros(dim))
+
+	def forward(self, x):
+		# Llama does x.to(float16) * w whilst Gemma2 is (x * w).to(float16)
+		# See https://github.com/huggingface/transformers/pull/29402
+
+		variance = x.pow(2).mean(dim=-1, keepdim=True)
+		out = x * torch.rsqrt(variance + self.eps)
+
+		if self.add_unit_offset:
+			out = out * (1 + self.weight)
+		else:
+			out = out * self.weight
+
+		return out
+
 class Attention(nn.Module):
 	def __init__(self, config):
 		super().__init__()
@@ -107,69 +169,6 @@ class Attention(nn.Module):
 		output = self.res_dropout(output)
 
 		return output
-
-
-# Based on https://github.com/CyndxAI/QKNorm/blob/main/QKNorm/layers.py
-class QKNorm(nn.Module):
-	def __init__(self, d_head: int, max_seq_len: int, eps: float = 1e-6):
-		super().__init__()
-		self.eps = eps
-
-		# QK Norm paper will apply the gain scale after matrix multiplication
-		# between q and k
-		# Due to the usage of optimised scaled_dot_production from torch
-		# using our gain would be not possible, by making the gain to be
-		# sqrt_q we would have new formula
-		# (sqrt_q * Q) * (sqrt_q * K)_T
-		# = (sqrt_q * Q) * (sqrt_q * K_T)
-		# = q * (Q . K_T)
-
-		# gain_ = np.log2(max_seq_len ** 2 - max_seq_len)
-		val = float(max_seq_len * max_seq_len - max_seq_len)
-
-		# in case of numerically invalid values
-		if val < 1.0:
-			val = 2.0
-
-		init_gain = math.sqrt(math.log2(val))
-		self.gain = nn.Parameter(torch.tensor(init_gain))
-
-	def forward(self, x: torch.Tensor) -> torch.Tensor:
-		l2_norm_sq = x.pow(2).sum(dim=-1, keepdim=True)
-		inv_norm = torch.rsqrt(l2_norm_sq + self.eps)
-
-		out = x * inv_norm * self.gain
-
-		return out
-
-# RMSNorm from gemma
-# https://github.com/google/gemma_pytorch/blob/main/gemma/model.py
-class RMSNorm(nn.Module):
-	def __init__(
-		self,
-		dim: int,
-		eps: float = 1e-6,
-		add_unit_offset: bool = True,
-	):
-		super().__init__()
-
-		self.register_buffer("eps", torch.tensor(float(eps)))
-		self.add_unit_offset = add_unit_offset
-		self.weight = nn.Parameter(torch.zeros(dim))
-
-	def forward(self, x):
-		# Llama does x.to(float16) * w whilst Gemma2 is (x * w).to(float16)
-		# See https://github.com/huggingface/transformers/pull/29402
-
-		variance = x.pow(2).mean(dim=-1, keepdim=True)
-		out = x * torch.rsqrt(variance + self.eps)
-
-		if self.add_unit_offset:
-			out = out * (1 + self.weight)
-		else:
-			out = out * self.weight
-
-		return out
 
 class ComplexRoPE(nn.Module):
 	def __init__(self, d_head: int, max_seq_len: int = 4096, theta: float = 10000.0):
@@ -314,16 +313,20 @@ class MLP(nn.Module):
 class Block(nn.Module):
 	def __init__(self, config):
 		super().__init__()
-		self.ln1 = config.norm(config.d_model)
+		self.attn_norm = config.norm(config.d_model)
 		self.attn = Attention(config)
-		self.layer_scale1 = nn.Parameter(torch.ones(config.d_model) * 1e-4)
-		self.ln2 = config.norm(config.d_model)
-		self.layer_scale2 = nn.Parameter(torch.ones(config.d_model) * 1e-4)
-		self.mlp = MLP(config)
+		self.attn_layer_scale = nn.Parameter(torch.ones(config.d_model) * 1e-4)
+		self.attn_dropout = nn.Dropout(config.dropout)
+
+		self.ff_norm = config.norm(config.d_model)
+		self.ff_layer_scale = nn.Parameter(torch.ones(config.d_model) * 1e-4)
+		self.ff = MLP(config)
+		self.ff_dropout = nn.Dropout(config.dropout)
 
 	def forward(self, x):
-		x = x + self.attn(self.ln1(x)) * self.layer_scale1
-		x = x + self.mlp(self.ln2(x)) * self.layer_scale2
+		x = x + self.attn_dropout(self.attn(self.attn_norm(x))) * self.atnn_layer_scale
+		x = x + self.ff_dropout(self.ff(self.ff_norm(x))) * self.atnn_layer_scale
+
 		return x
 
 class SBOHead(nn.Module):
@@ -816,7 +819,7 @@ config = SimpleNamespace(
 
 	batch_size=128,
 	num_epochs=3,
-	learning_rate=1.0,
+	learning_rate=1e-4,
 
 	log_dir=f"{PATH}/runs/spanbert_pubchem",
 	save_dir=f"{PATH}/checkpoints/spanbert_pubchem",
