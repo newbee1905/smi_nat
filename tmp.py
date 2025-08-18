@@ -510,7 +510,7 @@ class PubChemDataset(Dataset):
 			adj_end = end + 1
 
 			# Ensure adjusted indices are within the padded sequence bounds
-			if adj_start < len(final_input_ids) and adj_end < len(final_input_ids) and adj_start >= 0 and adj_end >= 0:
+			if adj_end < self.max_length:
 				adjusted_span_boundaries.append((adj_start, adj_end, length))
 
 		padding_length = self.max_length - len(final_input_ids)
@@ -803,7 +803,7 @@ config = SimpleNamespace(
 	depth=6,
 	n_heads=8,
 	n_kv_heads=8,
-	max_seq_len=256,
+	max_seq_len=512,
 	dropout=0.1,
 	is_causal=False,
 	rope=ComplexFoPE,
